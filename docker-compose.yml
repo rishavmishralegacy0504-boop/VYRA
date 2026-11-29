@@ -1,0 +1,12 @@
+services:
+  vyra:
+    build: .
+    container_name: vyra-voice-assistant
+    ports:
+      - "3000:3000"
+    volumes:
+      - vyra_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  vyra_data:
