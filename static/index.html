@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VYRA — Voice-First Business Assistant</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">V</div>
+        <div>
+          <h1>VYRA</h1>
+          <p id="shop-name" class="shop-subtitle">Loading shop...</p>
+        </div>
+      </div>
+      <div class="header-controls">
+        <button id="discreet-toggle" class="pill-btn" type="button" title="Avoid speaking names and amounts aloud">
+          <span id="discreet-dot" class="dot"></span>
+          <span id="discreet-label">Discreet: OFF</span>
+        </button>
+        <button id="reset-btn" class="icon-btn" type="button" title="Reset demo data">Reset</button>
+      </div>
+    </header>
+
+    <!-- Local Engine Status Banner -->
+    <div class="engine-bar">
+      <span id="engine-status-text">Local Hinglish AI Engine Active (No API Key Needed)</span>
+    </div>
+
+    <!-- Top Summary Strip -->
+    <section class="summary-strip" aria-label="Today's Totals">
+      <div class="metric-card metric-sales">
+        <span class="metric-label">Today's Sales</span>
+        <strong id="metric-sales" class="metric-value">₹0</strong>
+      </div>
+      <div class="metric-card metric-expense">
+        <span class="metric-label">Expenses</span>
+        <strong id="metric-expense" class="metric-value">₹0</strong>
+      </div>
+      <div class="metric-card metric-udhaar">
+        <span class="metric-label">Total Udhaar</span>
+        <strong id="metric-udhaar" class="metric-value">₹0</strong>
+      </div>
+    </section>
+
+    <!-- Spoken Reply / Clarification Banner -->
+    <section id="assistant-banner" class="assistant-banner hidden" aria-live="polite">
+      <div class="assistant-header">
+        <span class="assistant-tag">VYRA Reply</span>
+        <span id="reply-privacy-tag" class="privacy-tag hidden">Private Mode</span>
+      </div>
+      <p id="assistant-reply-text"></p>
+      <div id="clarification-box" class="clarification-box hidden"></div>
+    </section>
+
+    <!-- 5-Second Undo Toast -->
+    <div id="undo-toast" class="undo-toast hidden">
+      <span id="undo-text">Saved voice entry.</span>
+      <button id="undo-btn" type="button">Undo</button>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="udhaar" type="button">Udhaar Ledger</button>
+      <button class="tab-btn" data-tab="restock" type="button">
+        Restock Queue <span id="restock-badge" class="tab-badge">0</span>
+      </button>
+      <button class="tab-btn" data-tab="summary" type="button">Daily Summary</button>
+    </nav>
+
+    <!-- Tab Panels -->
+    <main class="tab-content">
+      <!-- Tab 1: Udhaar Ledger -->
+      <section id="panel-udhaar" class="panel active">
+        <h2 class="section-title">Customer Credit Accounts</h2>
+        <div id="customers-list" class="card-stack"></div>
+
+        <h2 class="section-title">Recent Voice &amp; Counter Entries</h2>
+        <div id="transactions-list" class="card-stack"></div>
+      </section>
+
+      <!-- Tab 2: Restock Queue -->
+      <section id="panel-restock" class="panel">
+        <h2 class="section-title">Supplier Restock Orders (Approval-Gated)</h2>
+        <div id="restock-list" class="card-stack"></div>
+      </section>
+
+      <!-- Tab 3: Daily Summary -->
+      <section id="panel-summary" class="panel">
+        <h2 class="section-title">Closing Hisaab &amp; WhatsApp UPI Reminders</h2>
+        <div id="daily-recap-card" class="recap-card"></div>
+        <h3 class="subsection-title">Pending Payment Reminders (Require Approval)</h3>
+        <div id="reminders-list" class="card-stack"></div>
+        <h3 class="subsection-title">Sent Reminders Log</h3>
+        <div id="sent-reminders-list" class="card-stack"></div>
+      </section>
+    </main>
+
+    <!-- Persistent Bottom Voice Bar -->
+    <footer class="mic-dock">
+      <div class="demo-chips">
+        <button class="chip-btn" type="button" data-phrase="Ramesh bhaiya ka ₹180 udhaar likho – 2 kilo aata aur ek chai patti. Tata Namak ke 20 packet kal ke liye order mein add kar do.">
+          Multi-Intent Hinglish
+        </button>
+        <button class="chip-btn" type="button" data-phrase="Ramesh ka dedh sau udhaar likho">
+          Ambiguity Check ("Ramesh")
+        </button>
+        <button class="chip-btn" type="button" data-phrase="850 rupay bijli bill kharcha likho">
+          Expense (₹850)
+        </button>
+        <button class="chip-btn" type="button" data-phrase="Aaj ka hisaab aur baaki udhaar batao">
+          Closing Hisaab
+        </button>
+      </div>
+
+      <div class="mic-controls">
+        <input
+          id="manual-transcript"
+          type="text"
+          placeholder="Tap mic to speak Hinglish, or type a voice command..."
+          aria-label="Voice command input"
+        />
+        <button id="send-text-btn" class="send-btn" type="button">Run</button>
+        <button id="mic-btn" class="mic-btn state-idle" type="button" aria-label="Tap to speak">
+          <span class="mic-icon">MIC</span>
+          <span id="mic-state-label" class="mic-state">Idle</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
