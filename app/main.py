@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.nlp_engine import ParsedAction, analyze_transcript
 from app.storage import VyraStore
@@ -18,7 +18,7 @@ from app.storage import VyraStore
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 app = FastAPI(
-    title="VYRA — Voice-First Business Assistant",
+    title="VYRA - Voice-First Business Assistant",
     description="AI-native hands-free assistant for Indian kirana stores and micro-retailers.",
     version="1.0.0",
 )
@@ -33,10 +33,10 @@ class VoiceRequest(BaseModel):
 
 
 class ClarifyRequest(BaseModel):
-    intent: str
+    intent: str = Field(..., min_length=1)
     customer_id: Optional[str] = None
     customer_name: Optional[str] = None
-    amount_inr: int
+    amount_inr: int = Field(..., gt=0)
     items: List[str] = []
     expense_label: Optional[str] = None
     discreet_mode: bool = False
@@ -112,25 +112,25 @@ def process_voice(req: VoiceRequest) -> Dict[str, Any]:
         if act.intent == "udhaar":
             matches = store.match_customers(act.customer_query or "") if act.customer_query else []
 
-            # Ambiguous customer (e.g., "Ramesh" matches Ramesh Sharma & Ramesh Verma)
-            if len(matches) > 1 or not act.amount_inr or not act.customer_query:
+            if len(matches) > 1 or not act.amount_inr or act.amount_inr <= 0 or not act.customer_query:
+                valid_amount = act.amount_inr if (act.amount_inr and act.amount_inr > 0) else None
                 clarification = {
                     "intent": "udhaar",
                     "reason": (
                         "multiple_customers"
                         if len(matches) > 1
-                        else ("missing_amount" if not act.amount_inr else "missing_customer")
+                        else ("missing_amount" if not valid_amount else "missing_customer")
                     ),
                     "prompt": (
-                        f"Kaunse {act.customer_query} — {' ya '.join(m['name'] for m in matches[:2])}?"
+                        f"Kaunse {act.customer_query} - {' ya '.join(m['name'] for m in matches[:2])}?"
                         if len(matches) > 1
-                        else ("Kitne rupay likhun?" if not act.amount_inr else "Kis grahak ka udhaar likhna hai?")
+                        else ("Kitne rupay likhun?" if not valid_amount else "Kis grahak ka udhaar likhna hai?")
                     ),
                     "candidates": [
                         {"id": m["id"], "name": m["name"], "balance_inr": m["balance_inr"]}
                         for m in matches
                     ],
-                    "amount_inr": act.amount_inr,
+                    "amount_inr": valid_amount,
                     "items": act.items,
                     "customer_query": act.customer_query,
                 }
@@ -186,7 +186,7 @@ def process_voice(req: VoiceRequest) -> Dict[str, Any]:
             reply_parts.append(f"{short_item} ke {act.restock_qty} {act.restock_unit} order list mein add hain.")
 
         elif act.intent == "cash_sale":
-            if not act.amount_inr:
+            if not act.amount_inr or act.amount_inr <= 0:
                 clarification = {
                     "intent": "cash_sale",
                     "reason": "missing_amount",
@@ -215,7 +215,7 @@ def process_voice(req: VoiceRequest) -> Dict[str, Any]:
             )
 
         elif act.intent == "expense":
-            if not act.amount_inr:
+            if not act.amount_inr or act.amount_inr <= 0:
                 clarification = {
                     "intent": "expense",
                     "reason": "missing_amount",
@@ -274,25 +274,33 @@ def process_voice(req: VoiceRequest) -> Dict[str, Any]:
 
 @app.post("/api/clarify")
 def resolve_clarification(req: ClarifyRequest) -> Dict[str, Any]:
+    if req.intent not in ("udhaar", "cash_sale", "expense"):
+        raise HTTPException(status_code=400, detail="Unsupported intent for clarification")
+
     batch_id = f"batch_{uuid.uuid4().hex[:8]}"
     store.save_snapshot(batch_id)
 
     if req.intent == "udhaar":
         if req.customer_id:
-            tx = store.add_udhaar(req.customer_id, req.amount_inr, req.items, batch_id)
+            try:
+                tx = store.add_udhaar(req.customer_id, req.amount_inr, req.items, batch_id)
+            except ValueError as exc:
+                store.undo_batch(batch_id)
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
         else:
-            tx = store.create_customer_and_udhaar(
-                req.customer_name or "Customer", req.amount_inr, req.items, batch_id
-            )
-        reply = "Udhaar entry confirm aur save ho gayi." if req.discreet_mode else f"{tx['customer_name']} ka ₹{req.amount_inr} udhaar save ho gaya."
+            clean_name = (req.customer_name or "").strip() or "Customer"
+            tx = store.create_customer_and_udhaar(clean_name, req.amount_inr, req.items, batch_id)
+        reply = (
+            "Udhaar entry confirm aur save ho gayi."
+            if req.discreet_mode
+            else f"{tx['customer_name']} ka ₹{req.amount_inr} udhaar save ho gaya."
+        )
     elif req.intent == "cash_sale":
         tx = store.add_cash_sale(req.amount_inr, req.items, batch_id)
         reply = "Cash sale save ho gayi." if req.discreet_mode else f"₹{req.amount_inr} cash sale save ho gayi."
-    elif req.intent == "expense":
+    else:
         tx = store.add_expense(req.amount_inr, req.expense_label or "Shop Expense", batch_id)
         reply = "Kharcha save ho gaya." if req.discreet_mode else f"₹{req.amount_inr} kharcha save ho gaya."
-    else:
-        raise HTTPException(status_code=400, detail="Unsupported intent for clarification")
 
     return {
         "status": "ok",
