@@ -7,6 +7,25 @@ let undoTimer = null;
 let recognition = null;
 let isListening = false;
 
+const HTML_ESCAPE_MAP = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch]);
+}
+
+function showErrorBanner(message) {
+  els.assistantBanner.classList.remove("hidden");
+  els.assistantBanner.classList.add("warning");
+  els.replyPrivacyTag.classList.toggle("hidden", !discreetMode);
+  els.assistantReplyText.textContent = message;
+}
+
 const els = {
   shopName: document.getElementById("shop-name"),
   engineStatus: document.getElementById("engine-status-text"),
@@ -73,76 +92,77 @@ function showUndo(batchId) {
 }
 
 function renderState(state) {
+  if (!state) return;
   currentState = state;
   els.shopName.textContent = state.shop_name;
   if (state.engine && state.engine.mode_label) {
     els.engineStatus.textContent = state.engine.mode_label;
   }
 
-  els.metricSales.textContent = `₹${state.summary.today_sales_inr}`;
-  els.metricExpense.textContent = `₹${state.summary.today_expenses_inr}`;
-  els.metricUdhaar.textContent = `₹${state.summary.total_udhaar_inr}`;
-  els.restockBadge.textContent = String(state.summary.pending_restocks);
+  els.metricSales.textContent = `₹${Number(state.summary.today_sales_inr) || 0}`;
+  els.metricExpense.textContent = `₹${Number(state.summary.today_expenses_inr) || 0}`;
+  els.metricUdhaar.textContent = `₹${Number(state.summary.total_udhaar_inr) || 0}`;
+  els.restockBadge.textContent = String(Number(state.summary.pending_restocks) || 0);
 
-  // Customers
+  // Customers (XSS-safe)
   els.customersList.innerHTML = state.customers
     .map(
       (c) => `
       <div class="item-card">
         <div>
-          <div class="item-title">${c.name}</div>
-          <div class="item-meta">${c.alias} · ${c.phone}</div>
+          <div class="item-title">${escapeHtml(c.name)}</div>
+          <div class="item-meta">${escapeHtml(c.alias)} · ${escapeHtml(c.phone)}</div>
         </div>
         <div class="item-right">
-          <span class="amount-pill">₹${c.balance_inr}</span>
-          <button class="action-btn" onclick="sendReminder('${c.id}')">Send UPI Reminder</button>
+          <span class="amount-pill">₹${Number(c.balance_inr) || 0}</span>
+          <button class="action-btn" data-reminder-id="${escapeHtml(c.id)}">Send UPI Reminder</button>
         </div>
       </div>`
     )
     .join("");
 
-  // Transactions
+  // Transactions (XSS-safe)
   els.transactionsList.innerHTML = state.transactions
     .slice(0, 8)
     .map(
       (t) => `
       <div class="item-card">
         <div>
-          <div class="item-title">${t.customer_name} (${t.type.replace("_", " ")})</div>
-          <div class="item-meta">${t.items.join(", ")} · ${t.timestamp}</div>
+          <div class="item-title">${escapeHtml(t.customer_name)} (${escapeHtml(String(t.type).replace("_", " "))})</div>
+          <div class="item-meta">${(t.items || []).map(escapeHtml).join(", ")} · ${escapeHtml(t.timestamp)}</div>
         </div>
         <div class="item-right">
-          <span class="amount-pill">₹${t.amount_inr}</span>
-          <span class="status-badge status-approved">${Math.round(t.confidence * 100)}% conf</span>
+          <span class="amount-pill">₹${Number(t.amount_inr) || 0}</span>
+          <span class="status-badge status-approved">${Math.round((Number(t.confidence) || 0) * 100)}% conf</span>
         </div>
       </div>`
     )
     .join("");
 
-  // Restock Queue
+  // Restock Queue (XSS-safe)
   els.restockList.innerHTML = state.restock_queue
     .map((r) => {
       const isPending = r.status === "Pending Approval";
       return `
       <div class="item-card">
         <div>
-          <div class="item-title">${r.item_name}</div>
-          <div class="item-meta">${r.qty} ${r.unit} · Added ${r.timestamp}</div>
+          <div class="item-title">${escapeHtml(r.item_name)}</div>
+          <div class="item-meta">${Number(r.qty) || 0} ${escapeHtml(r.unit)} · Added ${escapeHtml(r.timestamp)}</div>
         </div>
         <div class="item-right">
-          <span class="status-badge ${isPending ? "status-pending" : "status-approved"}">${r.status}</span>
-          ${isPending ? `<button class="action-btn" onclick="approveRestock('${r.id}')">Approve Order</button>` : ""}
+          <span class="status-badge ${isPending ? "status-pending" : "status-approved"}">${escapeHtml(r.status)}</span>
+          ${isPending ? `<button class="action-btn" data-restock-id="${escapeHtml(r.id)}">Approve Order</button>` : ""}
         </div>
       </div>`;
     })
     .join("");
 
-  // Daily Summary & Reminders
+  // Daily Summary & Reminders (XSS-safe)
   els.dailyRecapCard.innerHTML = `
     <strong>Spoken Closing Recap:</strong><br/>
-    Total Sales: <b>₹${state.summary.today_sales_inr}</b> (Cash: ₹${state.summary.today_cash_inr}) ·
-    Expenses: <b>₹${state.summary.today_expenses_inr}</b> ·
-    Outstanding Udhaar: <b>₹${state.summary.total_udhaar_inr}</b>
+    Total Sales: <b>₹${Number(state.summary.today_sales_inr) || 0}</b> (Cash: ₹${Number(state.summary.today_cash_inr) || 0}) ·
+    Expenses: <b>₹${Number(state.summary.today_expenses_inr) || 0}</b> ·
+    Outstanding Udhaar: <b>₹${Number(state.summary.total_udhaar_inr) || 0}</b>
   `;
 
   els.remindersList.innerHTML =
@@ -153,11 +173,11 @@ function renderState(state) {
             (rem) => `
           <div class="item-card">
             <div>
-              <div class="item-title">${rem.customer_name} — ₹${rem.amount_inr}</div>
-              <div class="item-meta">"${rem.upi_draft}"</div>
+              <div class="item-title">${escapeHtml(rem.customer_name)} - ₹${Number(rem.amount_inr) || 0}</div>
+              <div class="item-meta">"${escapeHtml(rem.upi_draft)}"</div>
             </div>
             <div class="item-right">
-              <button class="action-btn" onclick="sendReminder('${rem.customer_id}')">Approve &amp; Send</button>
+              <button class="action-btn" data-reminder-id="${escapeHtml(rem.customer_id)}">Approve &amp; Send</button>
             </div>
           </div>`
           )
@@ -171,8 +191,8 @@ function renderState(state) {
             (s) => `
           <div class="item-card">
             <div>
-              <div class="item-title">${s.customer_name} (₹${s.amount_inr})</div>
-              <div class="item-meta">${s.channel} · ${s.timestamp}</div>
+              <div class="item-title">${escapeHtml(s.customer_name)} (₹${Number(s.amount_inr) || 0})</div>
+              <div class="item-meta">${escapeHtml(s.channel)} · ${escapeHtml(s.timestamp)}</div>
             </div>
             <span class="status-badge status-approved">Sent</span>
           </div>`
@@ -209,6 +229,7 @@ function renderClarification(clar) {
     row.className = "clarify-input-row";
     const amtInput = document.createElement("input");
     amtInput.type = "number";
+    amtInput.min = "1";
     amtInput.placeholder = "Enter amount (₹)";
     const saveBtn = document.createElement("button");
     saveBtn.type = "button";
@@ -216,7 +237,10 @@ function renderClarification(clar) {
     saveBtn.textContent = "Confirm & Save";
     saveBtn.onclick = () => {
       const val = parseInt(amtInput.value, 10);
-      if (!val || val <= 0) return;
+      if (!val || val <= 0) {
+        showErrorBanner("Please enter a valid amount greater than ₹0.");
+        return;
+      }
       submitClarification({
         intent: clar.intent,
         customer_name: clar.customer_query || "Walk-in Customer",
@@ -236,62 +260,102 @@ async function submitTranscript(transcript) {
   if (!transcript.trim()) return;
   setMicState("processing");
 
-  const res = await fetch("/api/voice", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ transcript, discreet_mode: discreetMode, lang: "hi-IN" }),
-  });
-  const data = await res.json();
-
-  els.assistantBanner.classList.remove("hidden", "warning");
-  els.replyPrivacyTag.classList.toggle("hidden", !discreetMode);
-  els.assistantReplyText.textContent = data.spoken_reply;
-  speakReply(data.spoken_reply);
-
-  if (data.status === "needs_clarification") {
-    setMicState("clarify");
-    els.assistantBanner.classList.add("warning");
-    renderClarification(data.clarification);
-  } else {
-    setMicState("idle");
-    renderClarification(null);
-    if (data.status === "ok") {
-      showUndo(data.batch_id);
+  try {
+    const res = await fetch("/api/voice", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transcript, discreet_mode: discreetMode, lang: "hi-IN" }),
+    });
+    if (!res.ok) {
+      throw new Error(`Server error (${res.status})`);
     }
+    const data = await res.json();
+
+    els.assistantBanner.classList.remove("hidden", "warning");
+    els.replyPrivacyTag.classList.toggle("hidden", !discreetMode);
+    els.assistantReplyText.textContent = data.spoken_reply;
+    speakReply(data.spoken_reply);
+
+    if (data.status === "needs_clarification") {
+      setMicState("clarify");
+      els.assistantBanner.classList.add("warning");
+      renderClarification(data.clarification);
+    } else {
+      setMicState("idle");
+      renderClarification(null);
+      if (data.status === "ok") {
+        showUndo(data.batch_id);
+      }
+    }
+    renderState(data.state);
+  } catch (err) {
+    setMicState("idle");
+    showErrorBanner("Network error: could not reach VYRA server. Please try again.");
   }
-  renderState(data.state);
 }
 
 async function submitClarification(payload) {
   setMicState("processing");
-  const res = await fetch("/api/clarify", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-  setMicState("idle");
-  els.assistantBanner.classList.remove("warning");
-  els.assistantReplyText.textContent = data.spoken_reply;
-  renderClarification(null);
-  speakReply(data.spoken_reply);
-  showUndo(data.batch_id);
-  renderState(data.state);
+  try {
+    const res = await fetch("/api/clarify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      throw new Error(errBody.detail || `Server error (${res.status})`);
+    }
+    const data = await res.json();
+    setMicState("idle");
+    els.assistantBanner.classList.remove("warning");
+    els.assistantReplyText.textContent = data.spoken_reply;
+    renderClarification(null);
+    speakReply(data.spoken_reply);
+    showUndo(data.batch_id);
+    renderState(data.state);
+  } catch (err) {
+    setMicState("idle");
+    showErrorBanner(`Could not save entry: ${err.message}`);
+  }
 }
 
-window.approveRestock = async function (itemId) {
-  const res = await fetch(`/api/restock/${itemId}/approve`, { method: "POST" });
-  const data = await res.json();
-  renderState(data.state);
-};
+async function approveRestock(itemId) {
+  try {
+    const res = await fetch(`/api/restock/${encodeURIComponent(itemId)}/approve`, { method: "POST" });
+    if (!res.ok) throw new Error(`Server error (${res.status})`);
+    const data = await res.json();
+    renderState(data.state);
+  } catch (err) {
+    showErrorBanner("Failed to approve restock order. Please try again.");
+  }
+}
 
-window.sendReminder = async function (customerId) {
-  const res = await fetch(`/api/reminders/${customerId}/send`, { method: "POST" });
-  const data = await res.json();
-  els.assistantBanner.classList.remove("hidden", "warning");
-  els.assistantReplyText.textContent = `WhatsApp UPI reminder approved and sent to ${data.reminder.customer_name}.`;
-  renderState(data.state);
-};
+async function sendReminder(customerId) {
+  try {
+    const res = await fetch(`/api/reminders/${encodeURIComponent(customerId)}/send`, { method: "POST" });
+    if (!res.ok) throw new Error(`Server error (${res.status})`);
+    const data = await res.json();
+    els.assistantBanner.classList.remove("hidden", "warning");
+    els.assistantReplyText.textContent = `WhatsApp UPI reminder approved and sent to ${data.reminder.customer_name}.`;
+    renderState(data.state);
+  } catch (err) {
+    showErrorBanner("Failed to send reminder. Please try again.");
+  }
+}
+
+// Delegated click handlers for dynamic buttons (replaces inline onclick)
+document.addEventListener("click", (e) => {
+  const remBtn = e.target.closest("[data-reminder-id]");
+  if (remBtn) {
+    sendReminder(remBtn.dataset.reminderId);
+    return;
+  }
+  const rstBtn = e.target.closest("[data-restock-id]");
+  if (rstBtn) {
+    approveRestock(rstBtn.dataset.restockId);
+  }
+});
 
 // Tabs
 document.querySelectorAll(".tab-btn").forEach((btn) => {
@@ -327,21 +391,29 @@ els.discreetToggle.addEventListener("click", () => {
 // Undo button
 els.undoBtn.addEventListener("click", async () => {
   if (!lastBatchId) return;
-  const res = await fetch(`/api/undo/${lastBatchId}`, { method: "POST" });
-  if (res.ok) {
+  try {
+    const res = await fetch(`/api/undo/${encodeURIComponent(lastBatchId)}`, { method: "POST" });
+    if (!res.ok) throw new Error(`Server error (${res.status})`);
     const data = await res.json();
     renderState(data.state);
     els.undoToast.classList.add("hidden");
     els.assistantReplyText.textContent = "Last voice entry undone.";
+  } catch (err) {
+    showErrorBanner("Could not undo last entry.");
   }
 });
 
 // Reset button
 els.resetBtn.addEventListener("click", async () => {
-  const res = await fetch("/api/reset", { method: "POST" });
-  const data = await res.json();
-  els.assistantBanner.classList.add("hidden");
-  renderState(data.state);
+  try {
+    const res = await fetch("/api/reset", { method: "POST" });
+    if (!res.ok) throw new Error(`Server error (${res.status})`);
+    const data = await res.json();
+    els.assistantBanner.classList.add("hidden");
+    renderState(data.state);
+  } catch (err) {
+    showErrorBanner("Could not reset demo data.");
+  }
 });
 
 // Live Web Speech API Mic
@@ -376,7 +448,7 @@ els.micBtn.addEventListener("click", () => {
   if (!recognition) {
     els.assistantBanner.classList.remove("hidden");
     els.assistantReplyText.textContent =
-      "Live browser mic unavailable here — use the quick Hinglish voice chips below or type a command.";
+      "Live browser mic unavailable here – use the quick Hinglish voice chips below or type a command.";
     return;
   }
   if (isListening) {
@@ -392,5 +464,11 @@ els.micBtn.addEventListener("click", () => {
 
 // Initial load
 fetch("/api/state")
-  .then((r) => r.json())
-  .then(renderState);
+  .then((r) => {
+    if (!r.ok) throw new Error(`Server error (${r.status})`);
+    return r.json();
+  })
+  .then(renderState)
+  .catch(() => {
+    showErrorBanner("Unable to load shop data from server.");
+  });
